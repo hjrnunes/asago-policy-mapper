@@ -237,6 +237,7 @@ def test_run_extraction_no_judge_no_grounding(mock_config, tmp_path):
         risks=MOCK_RISKS,
         retrieval=RetrievalConfig(no_judge=True, no_grounding=True, query_gen=False),
         ocr=False,
+        scope="general",
     )
 
     assert isinstance(result, ExtractionResult)
@@ -306,6 +307,7 @@ def test_run_extraction_no_judge_no_grounding_no_cross_encoder(mock_config, tmp_
             query_gen=False,
         ),
         ocr=False,
+        scope="general",
     )
 
     assert isinstance(result, ExtractionResult)

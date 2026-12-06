@@ -36,6 +36,7 @@ from asago_policy_mapper.extract.retrieve import (
     judge_borderline,
     retrieve_chunk,
 )
+from asago_policy_mapper.extract.scope import ScopeRequest, filter_risks_by_scope, resolve_scope
 from asago_policy_mapper.llm import LLMConfig
 
 logger = logging.getLogger(__name__)
@@ -60,29 +61,6 @@ def timed(timing, key):
         yield
     finally:
         timing[key] = (time.time() - t0) * 1000
-
-
-_AGENTIC_PHRASES = {
-    "agentic",
-    "ai agent",
-    "ai agents",
-    "autonomous agent",
-    "autonomous agents",
-    "agent framework",
-    "tool-calling",
-    "tool calling",
-    "function calling",
-    "agentic ai",
-    "agentic system",
-    "agentic systems",
-    "multi-agent",
-    "multiagent",
-}
-
-
-def _document_discusses_agents(texts: list[str]) -> bool:
-    combined = " ".join(texts).lower()
-    return any(phrase in combined for phrase in _AGENTIC_PHRASES)
 
 
 def _judge_one(
@@ -117,6 +95,7 @@ def _ground_one(
     passes=1,
     max_batch_size=0,
     context_text="",
+    system_scope=None,
 ):
     chunk = chunks[cr.chunk_index]
     text = context_text if context_text else chunk.text
@@ -133,6 +112,7 @@ def _ground_one(
             section=chunk.section,
             call_collector=call_collector,
             max_batch_size=max_batch_size,
+            system_scope=system_scope,
         )
         logger.info(
             "Grounding chunk %d/%d pass %d/%d: %d risks grounded",
@@ -223,6 +203,7 @@ def _run_grounding(
     grounding_passes=1,
     grounding_batch_size=0,
     chunk_contexts=None,
+    system_scope=None,
 ):
     all_matches = []
     all_filtered = []
@@ -255,6 +236,7 @@ def _run_grounding(
                     grounding_passes,
                     grounding_batch_size,
                     chunk_contexts[cr.chunk_index] if chunk_contexts else "",
+                    system_scope,
                 ): cr
                 for cr in ground_tasks
             }
@@ -485,6 +467,7 @@ def _run_expansion(
     expansion_passes: int = 1,
     variant_map: dict | None = None,
     chunk_contexts=None,
+    system_scope=None,
 ) -> tuple[list[RiskMatch], dict]:
     from asago_policy_mapper.extract.expand import (
         build_expansion_graph,
@@ -494,7 +477,14 @@ def _run_expansion(
 
     stats = {"expanded_candidates": 0, "expanded_grounded": 0, "expansion_groups": 0}
     expansion_graph = build_expansion_graph(risks)
-    risk_lookup = {r.id: {"name": r.name or "", "description": r.description or ""} for r in risks}
+    risk_lookup = {
+        r.id: {
+            "name": r.name or "",
+            "description": r.description or "",
+            "risk_type": getattr(r, "risk_type", None) or None,
+        }
+        for r in risks
+    }
     risk_to_parent = {}
     for r in risks:
         parent = getattr(r, "isPartOf", "") or ""
@@ -540,6 +530,7 @@ def _run_expansion(
             model=config.model,
             document=str(documents[0]) if documents else "",
             call_collector=call_collector,
+            system_scope=system_scope,
         )
 
     def _ground_group_multi(group, passes):
@@ -636,6 +627,7 @@ def run_extraction(
     retrieval: RetrievalConfig | None = None,
     *,
     ocr: bool = False,
+    scope: ScopeRequest = "auto",
 ) -> ExtractionResult:
     retrieval = retrieval or RetrievalConfig()
     timing: dict[str, float] = {}
@@ -655,15 +647,14 @@ def run_extraction(
         chunk_contexts = build_chunk_contexts(chunks)
     logger.info("Chunked %d document(s) into %d chunks", len(parsed), len(chunks))
 
-    if not _document_discusses_agents([p.content for p in parsed]):
-        original_count = len(risks)
-        risks = [r for r in risks if getattr(r, "risk_type", None) != "agentic"]
-        filtered = original_count - len(risks)
-        if filtered:
-            logger.info(
-                "Filtered %d agentic risks (no agent terminology in documents)",
-                filtered,
-            )
+    call_collector: list[LLMCallRecord] = []
+    with timed(timing, "scope_ms"):
+        system_scope = resolve_scope(scope, chunks, client, config.model, call_collector=call_collector)
+    logger.info("System scope: %s (%s)", system_scope.scope, system_scope.source)
+    original_count = len(risks)
+    risks = filter_risks_by_scope(risks, system_scope.scope)
+    if len(risks) != original_count:
+        logger.info("Filtered %d agentic risks (system scope: general)", original_count - len(risks))
 
     with timed(timing, "index_ms"):
         if not risks:
@@ -681,7 +672,6 @@ def run_extraction(
             cross_encoder_model_name=retrieval.cross_encoder_model_name,
         )
 
-    call_collector: list[LLMCallRecord] = []
     fallback_chunk_indices: set[int] = set()
     query_results: list = []
 
@@ -836,6 +826,7 @@ def run_extraction(
                 grounding_passes=retrieval.grounding_passes,
                 grounding_batch_size=retrieval.grounding_batch_size,
                 chunk_contexts=chunk_contexts,
+                system_scope=system_scope.scope,
             )
 
     if index.variant_map and not retrieval.no_grounding and client is not None:
@@ -875,6 +866,7 @@ def run_extraction(
                 expansion_passes=retrieval.expansion_passes,
                 variant_map=index.variant_map if index.variant_map else None,
                 chunk_contexts=chunk_contexts,
+                system_scope=system_scope.scope,
             )
 
     if not retrieval.no_causal_synthesis and client is not None:
@@ -905,6 +897,7 @@ def run_extraction(
             "model": config.model,
             **({"service_tier": config.service_tier} if config.service_tier is not None else {}),
             **retrieval.to_metadata(),
+            "system_scope": system_scope.model_dump(),
             "expansion_stats": expansion_stats,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             **(

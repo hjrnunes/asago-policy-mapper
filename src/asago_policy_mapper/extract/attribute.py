@@ -30,6 +30,7 @@ def ground_and_extract_evidence(
     *,
     call_collector: list[LLMCallRecord] | None = None,
     max_batch_size: int = 0,
+    system_scope: str | None = None,
 ) -> dict[str, tuple[list[EvidenceSpan], str]]:
     if not candidates:
         return {}
@@ -51,9 +52,11 @@ def ground_and_extract_evidence(
                         "risk_id": c.risk_id,
                         "risk_name": c.risk_name,
                         "risk_description": c.risk_description,
+                        "risk_type": c.risk_type,
                     }
                     for c in batch
                 ],
+                "system_scope": system_scope,
             },
         )
 
@@ -190,6 +193,7 @@ def ground_risk_group(
     document: str,
     *,
     call_collector: list[LLMCallRecord] | None = None,
+    system_scope: str | None = None,
 ) -> dict[str, tuple[list[EvidenceSpan], str]]:
     """Ground a group of related risks against multiple document chunks."""
     if not risks or not chunk_indices:
@@ -208,6 +212,7 @@ def ground_risk_group(
         {
             "passages": passages,
             "risks": risks,
+            "system_scope": system_scope,
         },
     )
 

@@ -14,6 +14,7 @@ class ScoredCandidate(BaseModel):
     embedding_distance: float = 0.0
     cross_encoder_score: float = 0.0
     rrf_score: float = 0.0
+    risk_type: str | None = None
 
 
 DPV_RISK_CONTROLS = Literal[
@@ -100,7 +101,7 @@ class ChunkSummary(BaseModel):
 
 class LLMCallRecord(BaseModel):
     call_id: str
-    stage: Literal["judge", "grounding", "variant_grounding", "causal_synthesis", "query_gen"]
+    stage: Literal["judge", "grounding", "variant_grounding", "causal_synthesis", "query_gen", "scope"]
     chunk_index: int = -1
     risk_ids: list[str]
     messages: list[dict]

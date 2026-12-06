@@ -177,6 +177,11 @@ def extract(
     no_causal_synthesis: bool = typer.Option(
         False, "--no-causal-synthesis", help="Skip LLM causal chain synthesis; populate from static YAML only"
     ),
+    scope: str = typer.Option(
+        "auto",
+        "--scope",
+        help="System scope: auto (LLM classifier), agentic (keep agentic risks) or general (drop them)",
+    ),
     query_gen: bool = typer.Option(
         True, "--query-gen/--no-query-gen", help="LLM query generation for retrieval (default: on)"
     ),
@@ -193,6 +198,10 @@ def extract(
     valid_formats = {"json", "yaml", "both"}
     if output_format not in valid_formats:
         typer.echo(f"Error: --output-format must be one of: {', '.join(sorted(valid_formats))}", err=True)
+        raise typer.Exit(1)
+
+    if scope not in ("auto", "agentic", "general"):
+        typer.echo("Error: --scope must be one of: agentic, auto, general", err=True)
         raise typer.Exit(1)
 
     for pf in policy_files:
@@ -337,6 +346,7 @@ def extract(
         risks=all_risks,
         retrieval=retrieval,
         ocr=ocr,
+        scope=scope,  # type: ignore[arg-type]
     )
 
     result.token_usage = tracker.to_dict()

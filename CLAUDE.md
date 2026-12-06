@@ -57,6 +57,8 @@ The pipeline in `src/asago_policy_mapper/extract/pipeline.py` has several altern
 - `--no-judge --no-grounding`: pure IR evaluation — no LLM calls at all
 - `--no-causal-synthesis`: skips causal chain synthesis; static YAML chains from `src/asago_policy_mapper/data/` used as fallback
 
+**Scope classification:** before indexing, `extract/scope.py` makes one structured LLM call (`--scope auto`, the default) that classifies the document as `agentic` or `general`. A general scope drops `risk_type == "agentic"` risks from the catalogue. The verdict is stored in `ExtractionResult.metadata["system_scope"]` and passed to grounding, where agentic candidates carry an `[agentic]` tag and the prompt restricts them to passages governing tools or actions. `--scope agentic|general` skips the call (`source: cli_override`). A classifier failure, or a run with no LLM client, keeps agentic risks (`source: fallback`). Tests that assert zero LLM calls must pass `scope="general"` or `"agentic"`.
+
 **Variant collapsing:** Risk IDs containing `---` (e.g. `unauthorized-processing---biometric-data`) are collapsed into synthetic parent entries for indexing. After grounding, a variant grounding step determines which specific sub-types have evidence. This affects how risk IDs flow through the entire pipeline — don't treat `---` IDs as regular risks.
 
 **Multi-pass grounding:** Grounding and expansion each run multiple passes (default 3) and union results to reduce LLM non-determinism. Do not remove the extra passes — they stabilize which risks survive grounding. Grounding JSON is split into batches (`grounding_batch_size`, default 15) so responses stay within `LLMConfig.max_tokens` (always sent to the API, default 16384).
