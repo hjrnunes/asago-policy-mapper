@@ -235,7 +235,7 @@ uv run asago-policy-mapper extract policy.pdf -o output/ \
 ```bash
 export OPENAI_API_KEY="..."
 export NEXUS_BASE_DIR="/path/to/ai-atlas-nexus"
-export POLICY_MAPPER_MAX_OUTPUT_TOKENS=8192
+export POLICY_MAPPER_MAX_OUTPUT_TOKENS=16384
 export POLICY_MAPPER_OUTPUT_TOKEN_PARAMETER=max_completion_tokens
 # Optional: default, flex, fast, or priority. Omit to use the project setting.
 export POLICY_MAPPER_SERVICE_TIER=default
@@ -331,6 +331,11 @@ uv run asago-policy-mapper extract policy.pdf -o output/ \
 uv run asago-policy-mapper extract policy.pdf -o output/ \
   --nexus-base-dir /path/to/ai-atlas-nexus \
   --chunk-max-tokens 256 --judge-context-tokens 512 \
+  --base-url <url> --model <model>
+
+# Override document-level scope classification (auto | agentic | general)
+uv run asago-policy-mapper extract policy.pdf -o output/ \
+  --nexus-base-dir /path/to/ai-atlas-nexus --scope agentic \
   --base-url <url> --model <model>
 
 # Disable LLM query generation (use raw chunk text for retrieval)
