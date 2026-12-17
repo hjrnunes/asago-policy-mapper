@@ -88,6 +88,13 @@ def test_extract_service_tier_flag_in_help():
     assert "--service-tier" in output
 
 
+def test_extract_reasoning_effort_flag_in_help():
+    result = runner.invoke(app, ["extract", "--help"])
+    assert result.exit_code == 0
+    output = _strip_ansi(result.stdout)
+    assert "--reasoning-effort" in output
+
+
 def test_extract_check_risk_text_flag_in_help():
     result = runner.invoke(app, ["extract", "--help"])
     assert result.exit_code == 0
@@ -105,6 +112,7 @@ _ENVVAR_OPTIONS = [
     ("max_tokens", "POLICY_MAPPER_MAX_OUTPUT_TOKENS"),
     ("output_token_parameter", "POLICY_MAPPER_OUTPUT_TOKEN_PARAMETER"),
     ("service_tier", "POLICY_MAPPER_SERVICE_TIER"),
+    ("reasoning_effort", "POLICY_MAPPER_REASONING_EFFORT"),
     ("bi_encoder_model", "POLICY_MAPPER_BI_ENCODER_MODEL"),
     ("bi_encoder_api_key", "POLICY_MAPPER_BI_ENCODER_API_KEY"),
     ("bi_encoder_model_name", "POLICY_MAPPER_BI_ENCODER_MODEL_NAME"),
@@ -271,12 +279,14 @@ def test_extract_env_values_reach_llm_config(monkeypatch, tmp_path):
             "POLICY_MAPPER_MAX_OUTPUT_TOKENS": "4096",
             "POLICY_MAPPER_OUTPUT_TOKEN_PARAMETER": "max_completion_tokens",
             "POLICY_MAPPER_SERVICE_TIER": "default",
+            "POLICY_MAPPER_REASONING_EFFORT": "none",
         },
     )
 
     assert isinstance(result.exception, _StopAfterRiskLoad)
     config = captured["config"]
     assert config.service_tier == "default"
+    assert config.reasoning_effort == "none"
     assert config.max_tokens == 4096
     assert config.output_token_parameter == "max_completion_tokens"
     assert config.base_url == "http://localhost:8000/v1"

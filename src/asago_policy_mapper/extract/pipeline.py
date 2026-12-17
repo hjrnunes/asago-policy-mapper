@@ -896,6 +896,7 @@ def run_extraction(
         metadata={
             "model": config.model,
             **({"service_tier": config.service_tier} if config.service_tier is not None else {}),
+            **({"reasoning_effort": config.reasoning_effort} if config.reasoning_effort is not None else {}),
             **retrieval.to_metadata(),
             "system_scope": system_scope.model_dump(),
             "expansion_stats": expansion_stats,

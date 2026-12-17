@@ -747,6 +747,39 @@ class TestApplyBudget:
 
         assert "service_tier" not in client.create_with_completion.call_args.kwargs
 
+    @pytest.mark.parametrize("reasoning_effort", ["none", "low", "medium", "high", "vendor-specific"])
+    def test_accepts_arbitrary_reasoning_efforts(self, reasoning_effort):
+        config = LLMConfig(base_url="http://test", model="test-model", reasoning_effort=reasoning_effort)
+        assert config.reasoning_effort == reasoning_effort
+
+    @pytest.mark.parametrize("blank", ["", " ", "  \t "])
+    def test_empty_reasoning_effort_is_omitted(self, blank):
+        config = LLMConfig(base_url="http://test", model="test-model", reasoning_effort=blank)
+        assert config.reasoning_effort is None
+
+    def test_reasoning_effort_is_added_to_chat_completion_request(self):
+        client = MagicMock()
+        completion = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2))
+        client.create_with_completion.return_value = ("parsed", completion)
+        config = LLMConfig(base_url="http://test", model="test-model", reasoning_effort="medium")
+
+        _wrap_with_tracking(client, TokenTracker(), config)
+        result = client.chat.completions.create(messages=[{"role": "user", "content": "hello"}])
+
+        assert result == "parsed"
+        assert client.create_with_completion.call_args.kwargs["reasoning_effort"] == "medium"
+
+    def test_reasoning_effort_is_omitted_when_not_configured(self):
+        client = MagicMock()
+        completion = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2))
+        client.create_with_completion.return_value = ("parsed", completion)
+        config = LLMConfig(base_url="http://test", model="test-model")
+
+        _wrap_with_tracking(client, TokenTracker(), config)
+        client.chat.completions.create(messages=[{"role": "user", "content": "hello"}])
+
+        assert "reasoning_effort" not in client.create_with_completion.call_args.kwargs
+
 
 # ---------------------------------------------------------------------------
 # _StructuredClient over a stubbed transport (production stack)
