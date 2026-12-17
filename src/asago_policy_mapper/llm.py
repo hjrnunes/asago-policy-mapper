@@ -195,6 +195,7 @@ class LLMConfig:
     max_tokens: int = 16384
     output_token_parameter: str = "max_tokens"
     service_tier: str | None = None
+    reasoning_effort: str | None = None
     max_concurrent: int = 32
     max_context: int = 0
     sdk_max_retries: int | None = None
@@ -206,6 +207,8 @@ class LLMConfig:
             raise ValueError(f"output_token_parameter must be one of: {allowed}")
         if self.service_tier is not None:
             self.service_tier = self.service_tier.strip() or None
+        if self.reasoning_effort is not None:
+            self.reasoning_effort = self.reasoning_effort.strip() or None
         if self.max_context > 0 and self.max_tokens >= self.max_context:
             self.max_tokens = self.max_context - _SAFETY_MARGIN - _SCHEMA_OVERHEAD_TOKENS
         _validate_sdk_settings(self.sdk_max_retries, self.sdk_timeout_s)
@@ -810,6 +813,8 @@ class _StructuredClient:
         kwargs.setdefault("temperature", self.config.temperature)
         if self.config.service_tier is not None:
             kwargs.setdefault("service_tier", self.config.service_tier)
+        if self.config.reasoning_effort is not None:
+            kwargs.setdefault("reasoning_effort", self.config.reasoning_effort)
         if self.config.top_p is not None:
             kwargs.setdefault("top_p", self.config.top_p)
         if self.config.top_k is not None:

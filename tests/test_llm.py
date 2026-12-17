@@ -1182,6 +1182,39 @@ class TestApplyBudget:
 
         assert "service_tier" not in raw.chat.completions.create.call_args.kwargs
 
+    @pytest.mark.parametrize("reasoning_effort", ["none", "low", "medium", "high", "vendor-specific"])
+    def test_accepts_arbitrary_reasoning_efforts(self, reasoning_effort):
+        config = LLMConfig(base_url="http://test", model="test-model", reasoning_effort=reasoning_effort)
+        assert config.reasoning_effort == reasoning_effort
+
+    @pytest.mark.parametrize("blank", ["", " ", "  \t "])
+    def test_empty_reasoning_effort_is_omitted(self, blank):
+        config = LLMConfig(base_url="http://test", model="test-model", reasoning_effort=blank)
+        assert config.reasoning_effort is None
+
+    def test_reasoning_effort_is_added_to_chat_completion_request(self):
+        raw = MagicMock()
+        completion = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2))
+        raw.chat.completions.create.return_value = completion
+        config = LLMConfig(base_url="http://test", model="test-model", reasoning_effort="medium")
+
+        client = _StructuredClient(raw, tracker=TokenTracker(), config=config)
+        result = client.complete(messages=[{"role": "user", "content": "hello"}])
+
+        assert result.value is completion
+        assert raw.chat.completions.create.call_args.kwargs["reasoning_effort"] == "medium"
+
+    def test_reasoning_effort_is_omitted_when_not_configured(self):
+        raw = MagicMock()
+        completion = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2))
+        raw.chat.completions.create.return_value = completion
+        config = LLMConfig(base_url="http://test", model="test-model")
+
+        client = _StructuredClient(raw, tracker=TokenTracker(), config=config)
+        client.complete(messages=[{"role": "user", "content": "hello"}])
+
+        assert "reasoning_effort" not in raw.chat.completions.create.call_args.kwargs
+
 
 # ---------------------------------------------------------------------------
 # Context overflow after prompt shortening

@@ -1164,6 +1164,7 @@ def _build_result_metadata(
     metadata = {
         "model": config.model,
         **({"service_tier": config.service_tier} if config.service_tier is not None else {}),
+        **({"reasoning_effort": config.reasoning_effort} if config.reasoning_effort is not None else {}),
         **retrieval.to_metadata(),
         "run_plan": _run_plan_metadata(retrieval, plan, prefilter),
         "expansion_stats": expansion_stats,

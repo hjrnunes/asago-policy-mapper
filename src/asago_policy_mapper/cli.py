@@ -127,6 +127,7 @@ def _setup_llm(
     max_tokens,
     output_token_parameter,
     service_tier,
+    reasoning_effort,
     max_context,
     temperature,
     top_p,
@@ -148,6 +149,7 @@ def _setup_llm(
         max_tokens=max_tokens,
         output_token_parameter=output_token_parameter,
         service_tier=service_tier,
+        reasoning_effort=reasoning_effort,
         max_context=max_context,
         temperature=temperature,
         top_p=top_p,
@@ -443,6 +445,12 @@ def extract(
         envvar="POLICY_MAPPER_SERVICE_TIER",
         help="Optional service tier passed unchanged to the LLM endpoint (default: omitted)",
     ),
+    reasoning_effort: str | None = typer.Option(
+        None,
+        "--reasoning-effort",
+        envvar="POLICY_MAPPER_REASONING_EFFORT",
+        help="Optional reasoning effort passed unchanged to the LLM endpoint (default: omitted)",
+    ),
     max_context: int = typer.Option(
         0, "--max-context", help="Model context window in tokens (0=do not budget against context)"
     ),
@@ -650,6 +658,7 @@ def extract(
         max_tokens=max_tokens,
         output_token_parameter=output_token_parameter,
         service_tier=service_tier,
+        reasoning_effort=reasoning_effort,
         max_context=max_context,
         temperature=temperature,
         top_p=top_p,

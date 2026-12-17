@@ -117,6 +117,7 @@ The structured-output mode is selected by `create_client`'s `mode` argument, or 
 - `LLMConfig.max_tokens` (default 16384) is always sent on chat completions. Without this, vLLM treats omitted `max_tokens` as “fill the remaining context”, so grounding calls can generate for tens of minutes. Override the budget with `--max-tokens`, `POLICY_MAPPER_MAX_OUTPUT_TOKENS`, or `--max-context`.
 - The output-token parameter defaults to `max_tokens` for vLLM compatibility. For endpoints that require OpenAI's newer parameter, set `--output-token-parameter max_completion_tokens` or `POLICY_MAPPER_OUTPUT_TOKEN_PARAMETER=max_completion_tokens`. Only the selected parameter is sent.
 - An optional processing tier can be passed unchanged to the LLM endpoint with `--service-tier` or `POLICY_MAPPER_SERVICE_TIER`. For OpenAI, current examples include `default` (Standard), `flex`, and `fast`/`priority` (Fast mode); other API-compatible endpoints may support different values. If omitted, no parameter is sent and the endpoint/project default is used. This applies to LLM chat-completion calls; Batch API jobs are not currently supported by the mapper.
+- An optional reasoning effort can be passed unchanged to the LLM endpoint as `reasoning_effort` with `--reasoning-effort` or `POLICY_MAPPER_REASONING_EFFORT`. Values such as `none`, `low`, `medium` and `high` are endpoint-specific and are not validated. If omitted (or blank), no parameter is sent. When set, it is recorded in the result metadata.
 - Grounding splits candidate lists into `--grounding-batch-size` risks per call (default 15) so structured JSON fits in the output budget.
 - Sampling parameters (`temperature`, `top_p`, `top_k`) are injected by the tracking wrapper from `LLMConfig` defaults — call sites don't set them directly. `top_k` is passed via `extra_body` for vLLM compatibility.
 - All LLM calls default to `temperature=0.0`; override with `--temperature`, `--top-p`, `--top-k` CLI flags (e.g. `--temperature 1.0 --top-p 0.95 --top-k 64` for Gemma 4)
@@ -236,6 +237,8 @@ export POLICY_MAPPER_MAX_OUTPUT_TOKENS=16384
 export POLICY_MAPPER_OUTPUT_TOKEN_PARAMETER=max_completion_tokens
 # Optional: default, flex, fast, or priority. Omit to use the project setting.
 export POLICY_MAPPER_SERVICE_TIER=default
+# Optional: reasoning effort (for example none, low, medium, high). Omit to use the endpoint default.
+# export POLICY_MAPPER_REASONING_EFFORT=low
 # Optional: SDK transport retries. Omit both this and the timeout to use the
 # SDK's own defaults. Setting POLICY_MAPPER_SDK_TIMEOUT_S replaces the whole
 # timeout, including the default 5-second connect phase, with one flat value.
