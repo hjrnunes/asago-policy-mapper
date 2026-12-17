@@ -69,14 +69,17 @@ def _explicit_option_names(param_names: tuple[str, ...]) -> frozenset[str]:
 
 
 _VALID_OUTPUT_FORMATS = frozenset({"json", "yaml", "both"})
+_VALID_SCOPES = frozenset({"auto", "agentic", "general"})
 
 
-def _validate_plan_inputs(output_format: str, prefilter: bool, retrieval) -> str | None:
+def _validate_plan_inputs(output_format: str, prefilter: bool, retrieval, scope: str = "auto") -> str | None:
     """Return an error message for invalid static extract options, or None."""
     from asago_policy_mapper.extract.plan import validate_rrf_min_score
 
     if output_format not in _VALID_OUTPUT_FORMATS:
         return f"--output-format must be one of: {', '.join(sorted(_VALID_OUTPUT_FORMATS))}"
+    if scope not in _VALID_SCOPES:
+        return f"--scope must be one of: {', '.join(sorted(_VALID_SCOPES))}"
     if prefilter and retrieval.no_grounding:
         return "--prefilter-profile requires grounding; it filters what grounding sees"
     try:
@@ -95,17 +98,18 @@ def _validate_extract_options(
     retrieval,
     prefilter=False,
     explicit=frozenset(),
+    scope="auto",
 ):
     """Validate extract options; exit on error. Returns the run's resolved plan."""
     from asago_policy_mapper.extract.plan import resolve_plan
 
-    error = _validate_plan_inputs(output_format, prefilter, retrieval)
+    error = _validate_plan_inputs(output_format, prefilter, retrieval, scope)
     if error is not None:
         _fail_validation(error)
 
     _require_existing_policy_files(policy_files)
 
-    plan = resolve_plan(retrieval, prefilter=prefilter, explicit=explicit)
+    plan = resolve_plan(retrieval, prefilter=prefilter, explicit=explicit, scope=scope)
     if plan.needs_llm and not (base_url and model):
         stages = ", ".join(plan.llm_stages)
         _fail_validation(f"--base-url/--model required: stages {stages} call an LLM")
@@ -123,6 +127,7 @@ def _setup_llm(
     max_tokens,
     output_token_parameter,
     service_tier,
+    reasoning_effort,
     max_context,
     temperature,
     top_p,
@@ -144,6 +149,7 @@ def _setup_llm(
         max_tokens=max_tokens,
         output_token_parameter=output_token_parameter,
         service_tier=service_tier,
+        reasoning_effort=reasoning_effort,
         max_context=max_context,
         temperature=temperature,
         top_p=top_p,
@@ -295,12 +301,10 @@ def _build_prefilter(profile_path):
     try:
         profile = load_prefilter_profile(path)
         return build_prefilter(profile)
-    except (ValidationError, ValueError, OSError) as exc:
+    except (ValidationError, ValueError, OSError, RuntimeError) as exc:
         _fail_validation(f"--prefilter-profile {path}: {exc}")
     except ImportError as exc:
-        _fail_validation(
-            f"--prefilter-profile needs the decision extra (httpx); install with: uv sync --extra decision ({exc})"
-        )
+        _fail_validation(f"--prefilter-profile {path} missing provider dependency: {exc}")
 
 
 def _run_pipeline(policy_files, client, config, all_risks, retrieval, ocr, run_extraction, prefilter=None, plan=None):
@@ -424,10 +428,10 @@ def extract(
     ),
     max_concurrent: int = typer.Option(32, "--max-concurrent", help="Max parallel LLM calls"),
     max_tokens: int = typer.Option(
-        8192,
+        16384,
         "--max-tokens",
         envvar="POLICY_MAPPER_MAX_OUTPUT_TOKENS",
-        help="Max LLM output tokens per call (default: 8192)",
+        help="Max LLM output tokens per call (default: 16384)",
     ),
     output_token_parameter: str = typer.Option(
         "max_tokens",
@@ -440,6 +444,12 @@ def extract(
         "--service-tier",
         envvar="POLICY_MAPPER_SERVICE_TIER",
         help="Optional service tier passed unchanged to the LLM endpoint (default: omitted)",
+    ),
+    reasoning_effort: str | None = typer.Option(
+        None,
+        "--reasoning-effort",
+        envvar="POLICY_MAPPER_REASONING_EFFORT",
+        help="Optional reasoning effort passed unchanged to the LLM endpoint (default: omitted)",
     ),
     max_context: int = typer.Option(
         0, "--max-context", help="Model context window in tokens (0=do not budget against context)"
@@ -552,6 +562,11 @@ def extract(
     no_causal_synthesis: bool = typer.Option(
         False, "--no-causal-synthesis", help="Skip LLM causal chain synthesis; populate from static YAML only"
     ),
+    scope: str = typer.Option(
+        "auto",
+        "--scope",
+        help="System scope: auto (LLM classifier), agentic (keep agentic risks) or general (drop them)",
+    ),
     query_gen: bool = typer.Option(
         True, "--query-gen/--no-query-gen", help="LLM query generation for retrieval (default: on)"
     ),
@@ -618,6 +633,7 @@ def extract(
             "rrf_min_score",
             "judge_context_tokens",
             "prefilter_profile",
+            "scope",
         )
     )
     plan = _validate_extract_options(
@@ -628,6 +644,7 @@ def extract(
         retrieval=retrieval,
         prefilter=prefilter_profile is not None,
         explicit=explicit,
+        scope=scope,
     )
     for warning in plan.warnings:
         typer.echo(f"Warning: {warning}", err=True)
@@ -641,6 +658,7 @@ def extract(
         max_tokens=max_tokens,
         output_token_parameter=output_token_parameter,
         service_tier=service_tier,
+        reasoning_effort=reasoning_effort,
         max_context=max_context,
         temperature=temperature,
         top_p=top_p,

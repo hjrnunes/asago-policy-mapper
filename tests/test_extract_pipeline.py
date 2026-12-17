@@ -25,6 +25,7 @@ from asago_policy_mapper.extract.models import (
     _RiskEvidenceList,
 )
 from asago_policy_mapper.extract.pipeline import (
+    PipelineInvariantError,
     _build_result_metadata,
     _build_retrieval_stats,
     _cap_accepted_candidates,
@@ -80,10 +81,11 @@ def test_run_extraction_returns_extraction_result(mock_config, tmp_path):
     )
 
     assert isinstance(result, ExtractionResult)
-    assert result.version == "0.3"
+    assert result.version == "0.4"
     assert result.source_documents == [str(doc)]
     assert result.retrieval_stats.total_chunks >= 1
     assert "service_tier" not in result.metadata
+    assert "reasoning_effort" not in result.metadata
 
 
 def test_run_extraction_empty_document(mock_config, tmp_path):
@@ -189,7 +191,7 @@ def test_metadata_carries_query_gen_and_service_tier():
     """Query-gen runs record their queries, fallback chunks and service tier."""
     from asago_policy_mapper.extract.querygen import QueryResult
 
-    config = SimpleNamespace(model="test-model", service_tier="flex")
+    config = SimpleNamespace(model="test-model", service_tier="flex", reasoning_effort="low")
     retrieval = RetrievalConfig(query_gen=True)
     query_results = [QueryResult(query="q-bias", chunk_indices=[0, 1], section="AI")]
 
@@ -197,6 +199,7 @@ def test_metadata_carries_query_gen_and_service_tier():
 
     assert metadata["model"] == "test-model"
     assert metadata["service_tier"] == "flex"
+    assert metadata["reasoning_effort"] == "low"
     assert metadata["expansion_stats"] == {"expanded_candidates": 2}
     # The timestamp is UTC: it carries a +00:00 offset, not a naive one.
     assert metadata["timestamp"].endswith("+00:00")
@@ -206,11 +209,12 @@ def test_metadata_carries_query_gen_and_service_tier():
 
 def test_metadata_omits_service_tier_when_unset():
     """Without a service tier the key stays out of the metadata."""
-    config = SimpleNamespace(model="test-model", service_tier=None)
+    config = SimpleNamespace(model="test-model", service_tier=None, reasoning_effort=None)
 
     metadata = _build_result_metadata(config, RetrievalConfig(query_gen=False), {}, [], set())
 
     assert "service_tier" not in metadata
+    assert "reasoning_effort" not in metadata
     assert "query_gen_queries" not in metadata
     assert "query_gen_fallback_chunks" not in metadata
 
@@ -440,6 +444,7 @@ def test_run_extraction_metadata(mock_config, tmp_path):
     doc = tmp_path / "test.txt"
     doc.write_text("AI risk document.")
     mock_config.service_tier = "flex"
+    mock_config.reasoning_effort = "low"
 
     mock_client = stage_mock_client()
     mock_client.complete.return_value = CallOutcome(SimpleNamespace(items=[]))
@@ -455,6 +460,7 @@ def test_run_extraction_metadata(mock_config, tmp_path):
 
     assert result.metadata["model"] == "test-model"
     assert result.metadata["service_tier"] == "flex"
+    assert result.metadata["reasoning_effort"] == "low"
     assert result.metadata["top_n_accept"] == 10
     assert result.metadata["top_n_judge"] == 10
 
@@ -529,6 +535,7 @@ def test_run_extraction_no_judge_no_grounding(mock_config, tmp_path):
         risks=MOCK_RISKS,
         retrieval=RetrievalConfig(no_judge=True, no_grounding=True, query_gen=False),
         ocr=False,
+        scope="general",
     )
 
     assert isinstance(result, ExtractionResult)
@@ -598,6 +605,7 @@ def test_run_extraction_no_judge_no_grounding_no_cross_encoder(mock_config, tmp_
             query_gen=False,
         ),
         ocr=False,
+        scope="general",
     )
 
     assert isinstance(result, ExtractionResult)
@@ -646,51 +654,16 @@ def _candidate(risk_id="R-001"):
         risk_description="desc",
         cross_encoder_score=0.8,
         rrf_score=0.5,
+        rerank_source="cross_encoder",
     )
 
 
-def test_determine_accepted_by_llm_judge():
+def test_determine_accepted_by_stamped_and_unstamped():
     c = _candidate()
-    result = determine_accepted_by(
-        c,
-        borderline_judged=[c],
-        use_cross_encoder=True,
-        no_judge=False,
-    )
-    assert result == "llm_judge"
-
-
-def test_determine_accepted_by_auto_promoted():
-    c = _candidate()
-    result = determine_accepted_by(
-        c,
-        borderline_judged=[c],
-        use_cross_encoder=True,
-        no_judge=True,
-    )
-    assert result == "auto_promoted"
-
-
-def test_determine_accepted_by_threshold():
-    c = _candidate()
-    result = determine_accepted_by(
-        c,
-        borderline_judged=[],
-        use_cross_encoder=True,
-        no_judge=False,
-    )
-    assert result == "threshold"
-
-
-def test_determine_accepted_by_rrf():
-    c = _candidate()
-    result = determine_accepted_by(
-        c,
-        borderline_judged=[],
-        use_cross_encoder=False,
-        no_judge=False,
-    )
-    assert result == "rrf"
+    assert determine_accepted_by(c.model_copy(update={"accepted_by": "llm_judge"})) == "llm_judge"
+    assert determine_accepted_by(c.model_copy(update={"accepted_by": "auto_promoted"})) == "auto_promoted"
+    with pytest.raises(PipelineInvariantError):
+        determine_accepted_by(c.model_copy(update={"accepted_by": None}))
 
 
 @pytest.mark.slow
@@ -753,7 +726,7 @@ def test_build_risk_match_rrf_mode():
     assert m.confidence == c.rrf_score
 
 
-def test_build_risk_match_confidence_override():
+def test_build_risk_match_stamped_candidate_keeps_measured_confidence():
     c = _candidate()
     m = build_risk_match(
         c,
@@ -761,9 +734,9 @@ def test_build_risk_match_confidence_override():
         accepted_by="expansion",
         grounding_confidence="high",
         evidence=[],
-        confidence_override=0.0,
     )
-    assert m.confidence == 0.0
+    assert m.confidence == c.cross_encoder_score
+    assert m.confidence_source == "cross_encoder"
 
 
 def test_build_risk_match_scores_override():
@@ -780,7 +753,6 @@ def test_build_risk_match_scores_override():
         accepted_by="expansion",
         grounding_confidence="high",
         evidence=[],
-        confidence_override=0.0,
         scores_override=zero_scores,
     )
     assert m.scores.bm25_rank == 0
@@ -910,6 +882,7 @@ def test_run_causal_synthesis_populates_fields():
             risk_name="AI Bias",
             risk_description="Systematic bias.",
             confidence=0.85,
+            confidence_source="cross_encoder",
             grounding_confidence="high",
             accepted_by="threshold",
             evidence=[
@@ -964,6 +937,7 @@ def test_run_causal_synthesis_skips_empty_results():
             risk_name="AI Bias",
             risk_description="Bias.",
             confidence=0.85,
+            confidence_source="cross_encoder",
             grounding_confidence="high",
             accepted_by="expansion",
             evidence=[
@@ -996,6 +970,7 @@ def _causal_risk_and_chunks(risk_ids):
             risk_name=f"Name {risk_id}",
             risk_description="Description.",
             confidence=0.85,
+            confidence_source="cross_encoder",
             grounding_confidence="high",
             accepted_by="threshold",
             evidence=[EvidenceSpan(text="q", document="doc.pdf", chunk_index=0)],
